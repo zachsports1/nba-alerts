@@ -95,6 +95,8 @@ def main():
             b = baseline.get(game_id)
             if not b or b["abbr"] not in teams:
                 continue
+            if label != "NFL" and float(b["spread"]) <= 5:
+                continue  # basketball: only favorites of more than 5 points
 
             live_count += 1
             fav = teams[b["abbr"]]
