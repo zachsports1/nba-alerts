@@ -3,12 +3,18 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 THRESHOLD = 10
-MAX_PERIOD = 2
-ALERT_START, ALERT_END = 12, 18
 STATE_FILE = "state.json"
 TOKEN = os.environ["TELEGRAM_TOKEN"]
 CHAT = os.environ["TELEGRAM_CHAT_ID"]
-ESPN = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
+BASE = "https://site.api.espn.com/apis/site/v2/sports/"
+
+# label, url, days (Python weekday, Mon=0..Sun=6; None = every day),
+# first hour, last hour (ET, end exclusive), last period to alert in, period name
+LEAGUES = [
+    ("NFL", BASE + "football/nfl/scoreboard", [6], 13, 22, 2, "Q"),
+    ("NBA", BASE + "basketball/nba/scoreboard", None, 19, 23, 2, "Q"),
+    ("CBB", BASE + "basketball/mens-college-basketball/scoreboard?groups=50&limit=200", None, 19, 23, 1, "H"),
+]
 
 def send(text):
     requests.post(
@@ -36,55 +42,61 @@ def parse_odds(comp):
 
 def main():
     debug = len(sys.argv) > 1 and sys.argv[1] == "debug"
-    hour = datetime.now(ZoneInfo("America/New_York")).hour
-    in_window = ALERT_START <= hour < ALERT_END
-
+    now = datetime.now(ZoneInfo("America/New_York"))
     baseline, alerted = load_state()
-    data = requests.get(ESPN, timeout=15).json()
-    events = data.get("events", [])
+    all_ids = set()
     seen = []
 
-    for ev in events:
-        status = ev["status"]
-        state = status["type"]["state"]
-        comp = ev["competitions"][0]
-        game_id = ev["id"]
-        teams = {c["team"]["abbreviation"]: c for c in comp["competitors"]}
-        seen.append(f"{ev.get('shortName')}: {state}, odds {parse_odds(comp)}")
-
-        if state == "pre":
-            fav = parse_odds(comp)
-            if fav and fav[0] in teams:
-                baseline[game_id] = {"abbr": fav[0], "spread": fav[1]}
+    for label, url, days, h1, h2, max_period, pname in LEAGUES:
+        in_window = (days is None or now.weekday() in days) and h1 <= now.hour < h2
+        try:
+            events = requests.get(url, timeout=20).json().get("events", [])
+        except Exception as e:
+            seen.append(f"{label}: error {e}")
             continue
+        seen.append(f"{label}: {len(events)} games")
 
-        if state != "in" or not in_window or game_id in alerted:
-            continue
-        period = status.get("period", 0)
-        b = baseline.get(game_id)
-        if period > MAX_PERIOD or not b or b["abbr"] not in teams:
-            continue
+        for ev in events:
+            status = ev["status"]
+            state = status["type"]["state"]
+            comp = ev["competitions"][0]
+            game_id = label + ev["id"]
+            all_ids.add(game_id)
+            teams = {c["team"]["abbreviation"]: c for c in comp["competitors"]}
+            if debug and len(seen) < 25:
+                seen.append(f"  {ev.get('shortName')}: {state}, odds {parse_odds(comp)}")
 
-        fav = teams[b["abbr"]]
-        other = [c for a, c in teams.items() if a != b["abbr"]][0]
-        fav_score = int(fav.get("score", 0))
-        oth_score = int(other.get("score", 0))
-        deficit = oth_score - fav_score
+            if state == "pre":
+                fav = parse_odds(comp)
+                if fav and fav[0] in teams:
+                    baseline[game_id] = {"abbr": fav[0], "spread": fav[1]}
+                continue
 
-        if deficit >= THRESHOLD:
-            clock = status.get("displayClock", "")
-            send(f"{fav['team']['displayName']} (favored by {b['spread']}) trail "
-                 f"{other['team']['displayName']} {fav_score}-{oth_score}, "
-                 f"Q{period} {clock}. Down {deficit}.")
-            alerted.add(game_id)
+            if state != "in" or not in_window or game_id in alerted:
+                continue
+            period = status.get("period", 0)
+            b = baseline.get(game_id)
+            if period > max_period or not b or b["abbr"] not in teams:
+                continue
+
+            fav = teams[b["abbr"]]
+            other = [c for a, c in teams.items() if a != b["abbr"]][0]
+            fav_score = int(fav.get("score", 0))
+            oth_score = int(other.get("score", 0))
+            deficit = oth_score - fav_score
+
+            if deficit >= THRESHOLD:
+                clock = status.get("displayClock", "")
+                send(f"[{label}] {fav['team']['displayName']} (favored by {b['spread']}) trail "
+                     f"{other['team']['displayName']} {fav_score}-{oth_score}, "
+                     f"{pname}{period} {clock}. Down {deficit}.")
+                alerted.add(game_id)
 
     if debug:
-        listing = "\n".join(seen[:16]) if seen else "none found"
-        send("Test: bot is connected. NFL games ESPN shows right now:\n" + listing)
+        send("Test: bot is connected.\n" + "\n".join(seen))
 
-    current = {ev["id"] for ev in events}
-    baseline = {k: v for k, v in baseline.items() if k in current}
-    alerted = {a for a in alerted if a in current}
+    baseline = {k: v for k, v in baseline.items() if k in all_ids}
+    alerted = {a for a in alerted if a in all_ids}
     save_state(baseline, alerted)
 
 main()
