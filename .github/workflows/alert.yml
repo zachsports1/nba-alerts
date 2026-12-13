@@ -11,18 +11,18 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install requests
-      - name: Run alert (checks every minute for about 25 minutes)
+      - name: Run alert (checks every minute for about 170 minutes)
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          LOOP_MINUTES: "25"
+          LOOP_MINUTES: "170"
         run: python alert.py ${{ github.event_name == 'workflow_dispatch' && 'debug' || '' }}
       - name: Save state
         if: always()
