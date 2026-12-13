@@ -3,6 +3,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 THRESHOLD = 10
+NFL_THRESHOLD = 7  # NFL alerts at 7+ behind
 CLOSE = 6          # "close" = favorite down this many or more, but under THRESHOLD
 HEARTBEAT_MIN = 28 # minutes between status pings
 STATE_FILE = "state.json"
@@ -100,13 +101,15 @@ def main():
             oth_score = int(other.get("score", 0))
             deficit = oth_score - fav_score
 
-            if CLOSE <= deficit < THRESHOLD and period <= max_period:
+            thr = NFL_THRESHOLD if label == "NFL" else THRESHOLD
+            close = thr - 4 if label == "NFL" else CLOSE
+            if close <= deficit < thr and period <= max_period:
                 close_games.append(f"[{label}] {fav['team']['abbreviation']} (fav -{b['spread']}) "
                                    f"down {deficit}, {pname}{period} {clock}")
 
             if game_id in alerted or period > max_period:
                 continue
-            if deficit >= THRESHOLD:
+            if deficit >= thr:
                 send(f"[{label}] {fav['team']['displayName']} (favored by {b['spread']}) trail "
                      f"{other['team']['displayName']} {fav_score}-{oth_score}, "
                      f"{pname}{period} {clock}. Down {deficit}.")
