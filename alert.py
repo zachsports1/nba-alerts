@@ -1,8 +1,10 @@
-import os, sys, json, requests
+import os, sys, json, time, requests
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 THRESHOLD = 10
+CLOSE = 6          # "close" = favorite down this many or more, but under THRESHOLD
+HEARTBEAT_MIN = 28 # minutes between status pings
 STATE_FILE = "state.json"
 TOKEN = os.environ["TELEGRAM_TOKEN"]
 CHAT = os.environ["TELEGRAM_CHAT_ID"]
@@ -24,12 +26,13 @@ def send(text):
 def load_state():
     try:
         s = json.load(open(STATE_FILE))
-        return s.get("baseline", {}), set(s.get("alerted", []))
+        return s.get("baseline", {}), set(s.get("alerted", [])), s.get("last_hb", 0)
     except Exception:
-        return {}, set()
+        return {}, set(), 0
 
-def save_state(baseline, alerted):
-    json.dump({"baseline": baseline, "alerted": sorted(alerted)}, open(STATE_FILE, "w"))
+def save_state(baseline, alerted, last_hb):
+    json.dump({"baseline": baseline, "alerted": sorted(alerted), "last_hb": last_hb},
+              open(STATE_FILE, "w"))
 
 def parse_odds(comp):
     odds = comp.get("odds") or []
@@ -43,12 +46,16 @@ def parse_odds(comp):
 def main():
     debug = len(sys.argv) > 1 and sys.argv[1] == "debug"
     now = datetime.now(ZoneInfo("America/New_York"))
-    baseline, alerted = load_state()
+    baseline, alerted, last_hb = load_state()
     all_ids = set()
     seen = []
+    any_window = False
+    live_count = 0
+    close_games = []
 
     for label, url, days, h1, h2, max_period, pname in LEAGUES:
         in_window = (days is None or now.weekday() in days) and h1 <= now.hour < h2
+        any_window = any_window or in_window
         try:
             events = requests.get(url, timeout=20).json().get("events", [])
         except Exception as e:
@@ -72,31 +79,47 @@ def main():
                     baseline[game_id] = {"abbr": fav[0], "spread": fav[1]}
                 continue
 
-            if state != "in" or not in_window or game_id in alerted:
+            if state != "in" or not in_window:
                 continue
             period = status.get("period", 0)
+            clock = status.get("displayClock", "")
             b = baseline.get(game_id)
-            if period > max_period or not b or b["abbr"] not in teams:
+            if not b or b["abbr"] not in teams:
                 continue
 
+            live_count += 1
             fav = teams[b["abbr"]]
             other = [c for a, c in teams.items() if a != b["abbr"]][0]
             fav_score = int(fav.get("score", 0))
             oth_score = int(other.get("score", 0))
             deficit = oth_score - fav_score
 
+            if CLOSE <= deficit < THRESHOLD and period <= max_period:
+                close_games.append(f"[{label}] {fav['team']['abbreviation']} (fav -{b['spread']}) "
+                                   f"down {deficit}, {pname}{period} {clock}")
+
+            if game_id in alerted or period > max_period:
+                continue
             if deficit >= THRESHOLD:
-                clock = status.get("displayClock", "")
                 send(f"[{label}] {fav['team']['displayName']} (favored by {b['spread']}) trail "
                      f"{other['team']['displayName']} {fav_score}-{oth_score}, "
                      f"{pname}{period} {clock}. Down {deficit}.")
                 alerted.add(game_id)
+
+    if any_window and time.time() - last_hb >= HEARTBEAT_MIN * 60:
+        msg = f"Status {now.strftime('%-I:%M %p')} ET: bot is running. {live_count} tracked games live."
+        if close_games:
+            msg += "\nGetting close:\n" + "\n".join(close_games)
+        else:
+            msg += "\nNothing worth a bet right now."
+        send(msg)
+        last_hb = time.time()
 
     if debug:
         send("Test: bot is connected.\n" + "\n".join(seen))
 
     baseline = {k: v for k, v in baseline.items() if k in all_ids}
     alerted = {a for a in alerted if a in all_ids}
-    save_state(baseline, alerted)
+    save_state(baseline, alerted, last_hb)
 
 main()
