@@ -43,8 +43,14 @@ def parse_odds(comp):
         return None
     return parts[0], parts[1].lstrip("-")
 
+FIRST_RUN = True
+LOOP_MINUTES = float(os.environ.get("LOOP_MINUTES", "0"))
+POLL_SECONDS = 60
+
 def main():
-    debug = len(sys.argv) > 1 and sys.argv[1] == "debug"
+    global FIRST_RUN
+    debug = FIRST_RUN and len(sys.argv) > 1 and sys.argv[1] == "debug"
+    FIRST_RUN = False
     now = datetime.now(ZoneInfo("America/New_York"))
     baseline, alerted, last_hb = load_state()
     all_ids = set()
@@ -122,4 +128,12 @@ def main():
     alerted = {a for a in alerted if a in all_ids}
     save_state(baseline, alerted, last_hb)
 
-main()
+end = time.time() + LOOP_MINUTES * 60
+while True:
+    try:
+        main()
+    except Exception as e:
+        print("error:", e)
+    if time.time() + POLL_SECONDS >= end:
+        break
+    time.sleep(POLL_SECONDS)
