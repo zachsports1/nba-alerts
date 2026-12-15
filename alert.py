@@ -1,10 +1,11 @@
 import os, sys, json, time, requests
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 THRESHOLD = 10
 NFL_THRESHOLD = 7  # NFL alerts at 7+ behind
 CLOSE = 6          # "close" = favorite down this many or more, but under THRESHOLD
+MIN_SPREAD = {"NFL": -1, "CFB": 6, "NBA": 5, "CBB": 5}  # favorite must be favored by MORE than this
 HEARTBEAT_MIN = 28 # minutes between status pings
 STATE_FILE = "state.json"
 TOKEN = os.environ["TELEGRAM_TOKEN"]
@@ -14,7 +15,8 @@ BASE = "https://site.api.espn.com/apis/site/v2/sports/"
 # label, url, days (Python weekday, Mon=0..Sun=6; None = every day),
 # first hour, last hour (ET, end exclusive), last period to alert in, period name
 LEAGUES = [
-    ("NFL", BASE + "football/nfl/scoreboard", [6], 13, 22, 2, "Q"),
+    ("NFL", BASE + "football/nfl/scoreboard", None, 13, 24, 2, "Q"),
+    ("CFB", BASE + "football/college-football/scoreboard?groups=80&limit=200", None, 11, 24, 2, "Q"),
     ("NBA", BASE + "basketball/nba/scoreboard", None, 19, 23, 2, "Q"),
     ("CBB", BASE + "basketball/mens-college-basketball/scoreboard?groups=50&limit=200", None, 19, 23, 1, "H"),
 ]
@@ -27,13 +29,13 @@ def send(text):
 def load_state():
     try:
         s = json.load(open(STATE_FILE))
-        return s.get("baseline", {}), set(s.get("alerted", [])), s.get("last_hb", 0)
+        return s.get("baseline", {}), set(s.get("alerted", [])), s.get("last_hb", 0), s.get("prep_date", "")
     except Exception:
-        return {}, set(), 0
+        return {}, set(), 0, ""
 
-def save_state(baseline, alerted, last_hb):
-    json.dump({"baseline": baseline, "alerted": sorted(alerted), "last_hb": last_hb},
-              open(STATE_FILE, "w"))
+def save_state(baseline, alerted, last_hb, prep_date):
+    json.dump({"baseline": baseline, "alerted": sorted(alerted), "last_hb": last_hb,
+               "prep_date": prep_date}, open(STATE_FILE, "w"))
 
 def parse_odds(comp):
     odds = comp.get("odds") or []
@@ -53,10 +55,13 @@ def main():
     debug = FIRST_RUN and len(sys.argv) > 1 and sys.argv[1] == "debug"
     FIRST_RUN = False
     now = datetime.now(ZoneInfo("America/New_York"))
-    baseline, alerted, last_hb = load_state()
+    baseline, alerted, last_hb, prep_date = load_state()
+    watch = []
+    starts = []   # (start time ET, league) of today's games inside the alert hours
+    counts = {}
     all_ids = set()
     seen = []
-    any_window = False
+    live_window = False
     live_count = 0
     close_games = []
 
@@ -64,7 +69,6 @@ def main():
         if label != "NFL" and now.weekday() >= 5:
             h1 = 11  # weekend basketball has daytime games
         in_window = (days is None or now.weekday() in days) and h1 <= now.hour < h2
-        any_window = any_window or in_window
         try:
             events = requests.get(url, timeout=20).json().get("events", [])
         except Exception as e:
@@ -78,6 +82,16 @@ def main():
             comp = ev["competitions"][0]
             game_id = label + ev["id"]
             all_ids.add(game_id)
+            sd_today = None
+            if days is None or now.weekday() in days:
+                try:
+                    sd = datetime.fromisoformat(ev["date"].replace("Z", "+00:00")).astimezone(now.tzinfo)
+                    if sd.date() == now.date() and sd.hour >= h1:
+                        starts.append((sd, label))
+                        sd_today = sd
+                        counts[label] = counts.get(label, 0) + 1
+                except Exception:
+                    pass
             teams = {c["team"]["abbreviation"]: c for c in comp["competitors"]}
             if debug and len(seen) < 25:
                 seen.append(f"  {ev.get('shortName')}: {state}, odds {parse_odds(comp)}")
@@ -86,17 +100,22 @@ def main():
                 fav = parse_odds(comp)
                 if fav and fav[0] in teams:
                     baseline[game_id] = {"abbr": fav[0], "spread": fav[1]}
+                    if sd_today and float(fav[1]) > MIN_SPREAD[label]:
+                        dog = [a for a in teams if a != fav[0]][0]
+                        watch.append((sd_today, f"[{label}] {fav[0]} -{fav[1]} vs {dog}, "
+                                                f"{sd_today.strftime('%-I:%M %p')}"))
                 continue
 
             if state != "in" or not in_window:
                 continue
+            live_window = True
             period = status.get("period", 0)
             clock = status.get("displayClock", "")
             b = baseline.get(game_id)
             if not b or b["abbr"] not in teams:
                 continue
-            if label != "NFL" and float(b["spread"]) <= 5:
-                continue  # basketball: only favorites of more than 5 points
+            if float(b["spread"]) <= MIN_SPREAD[label]:
+                continue  # only favorites bigger than the league minimum
 
             live_count += 1
             fav = teams[b["abbr"]]
@@ -119,7 +138,23 @@ def main():
                      f"{pname}{period} {clock}. Down {deficit}.")
                 alerted.add(game_id)
 
-    if any_window and time.time() - last_hb >= HEARTBEAT_MIN * 60:
+    today = now.strftime("%Y-%m-%d")
+    upcoming = [x for x in starts if x[0] > now]
+    if upcoming and prep_date != today:
+        first = min(upcoming)[0]
+        if first - timedelta(minutes=15) <= now:
+            games = ", ".join(f"{n} {k}" for k, n in counts.items())
+            msg = (f"Let's get it. Here's the stage ({now.strftime('%-I:%M %p')} ET): bot is running. "
+                   f"First game {first.strftime('%-I:%M %p')} ET. Games today: {games}.")
+            if watch:
+                lines = [w[1] for w in sorted(watch)]
+                msg += f"\nFavorites I'm watching ({len(lines)}):\n" + "\n".join(lines[:15])
+                if len(lines) > 15:
+                    msg += f"\n+{len(lines) - 15} more"
+            send(msg)
+            prep_date = today
+
+    if live_window and time.time() - last_hb >= HEARTBEAT_MIN * 60:
         msg = f"Status {now.strftime('%-I:%M %p')} ET: bot is running. {live_count} tracked games live."
         if close_games:
             msg += "\nGetting close:\n" + "\n".join(close_games)
@@ -133,7 +168,7 @@ def main():
 
     baseline = {k: v for k, v in baseline.items() if k in all_ids}
     alerted = {a for a in alerted if a in all_ids}
-    save_state(baseline, alerted, last_hb)
+    save_state(baseline, alerted, last_hb, prep_date)
 
 end = time.time() + LOOP_MINUTES * 60
 while True:
