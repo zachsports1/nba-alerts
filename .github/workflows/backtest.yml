@@ -1,0 +1,43 @@
+name: Backtest
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "Start date YYYY-MM-DD"
+        default: "2025-08-25"
+      end:
+        description: "End date YYYY-MM-DD (blank = yesterday)"
+        default: ""
+      only:
+        description: "Leagues, comma separated (blank = all)"
+        default: ""
+permissions:
+  contents: write
+concurrency:
+  group: backtest
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Run backtest
+        run: python -u backtest.py
+        env:
+          START: ${{ github.event.inputs.start }}
+          END: ${{ github.event.inputs.end }}
+          ONLY: ${{ github.event.inputs.only }}
+      - name: Save results
+        if: always()
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add backtest
+          git commit -m "backtest results" || echo "nothing to commit"
+          git pull --rebase
+          git push
