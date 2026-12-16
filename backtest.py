@@ -13,6 +13,7 @@ LEAGUES = {
     "NBA":  dict(path="basketball/nba", q="", min_spread=5, cps={1: "after Q1", 2: "halftime"}, thr=[10, 15, 20]),
     "CBB":  dict(path="basketball/mens-college-basketball", q="&groups=50", min_spread=5, cps={1: "halftime"}, thr=[10, 15, 20]),
     "WNBA": dict(path="basketball/wnba", q="", min_spread=5, cps={1: "after Q1", 2: "halftime"}, thr=[10, 15]),
+    "NHL":  dict(path="hockey/nhl", q="", min_spread=0, cps={1: "after P1", 2: "after P2"}, thr=[1, 2]),
 }
 
 START = os.environ.get("START") or "2025-08-25"
