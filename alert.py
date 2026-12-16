@@ -6,6 +6,7 @@ THRESHOLD = 10
 NFL_THRESHOLD = 7  # NFL alerts at 7+ behind
 CLOSE = 6          # "close" = favorite down this many or more, but under THRESHOLD
 MIN_SPREAD = {"NFL": -1, "CFB": 6, "NBA": 5, "CBB": 5}  # favorite must be favored by MORE than this
+MAX_DEFICIT = {"CBB": 14}  # no alert if the favorite is down MORE than this (15+ down at half almost never wins)
 HEARTBEAT_MIN = 15 # minutes between status pings
 STATE_FILE = "state.json"
 TOKEN = os.environ["TELEGRAM_TOKEN"]
@@ -132,7 +133,7 @@ def main():
 
             if game_id in alerted or period > max_period:
                 continue
-            if deficit >= thr:
+            if thr <= deficit <= MAX_DEFICIT.get(label, 999):
                 send(f"[{label}] {fav['team']['displayName']} (favored by {b['spread']}) trail "
                      f"{other['team']['displayName']} {fav_score}-{oth_score}, "
                      f"{pname}{period} {clock}. Down {deficit}.")
