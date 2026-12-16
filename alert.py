@@ -6,7 +6,7 @@ THRESHOLD = 10
 NFL_THRESHOLD = 7  # NFL alerts at 7+ behind
 CLOSE = 6          # "close" = favorite down this many or more, but under THRESHOLD
 MIN_SPREAD = {"NFL": -1, "CFB": 6, "NBA": 5, "CBB": 5}  # favorite must be favored by MORE than this
-HEARTBEAT_MIN = 28 # minutes between status pings
+HEARTBEAT_MIN = 15 # minutes between status pings
 STATE_FILE = "state.json"
 TOKEN = os.environ["TELEGRAM_TOKEN"]
 CHAT = os.environ["TELEGRAM_CHAT_ID"]
