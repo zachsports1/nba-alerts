@@ -67,7 +67,7 @@ def main():
     close_games = []
 
     for label, url, days, h1, h2, max_period, pname in LEAGUES:
-        if label != "NFL" and now.weekday() >= 5:
+        if label != "NFL":
             h1 = 11  # weekend basketball has daytime games
         in_window = (days is None or now.weekday() in days) and h1 <= now.hour < h2
         try:
