@@ -236,8 +236,15 @@ def main():
     with gzip.open("research/" + LG + ".json.gz", "wt") as f:
         json.dump(dict(games=len(ids), rows=rows, stat=stat), f, separators=(",", ":"))
     print("rows", len(rows), json.dumps(stat), flush=True)
-    rec = [r for r in rows if r["t"][:10] >= PM_START.isoformat()]
-    ds, d = [], PM_START
+    old = []
+    try:
+        old = json.load(gzip.open("research/" + LG + "_prices.json.gz"))["rows"]   # keep prices Polymarket no longer serves
+    except Exception:
+        pass
+    have = {x["id"] for x in old}
+    since = max(PM_START, date.today() - timedelta(days=55))
+    rec = [r for r in rows if r["t"][:10] >= since.isoformat() and r["id"] not in have]
+    ds, d = [], date.fromisoformat(min([r["t"][:10] for r in rec] or [date.today().isoformat()])) - timedelta(days=1)
     while d <= date.today():
         ds.append(d)
         d += timedelta(days=1)
@@ -245,7 +252,7 @@ def main():
         evs = [e for r in ex.map(pm_day, ds) for e in r]
     print("polymarket events", len(evs), "recent pings", len(rec), int(time.time() - t0), flush=True)
     with ThreadPoolExecutor(8) as ex:
-        pr = [x for x in ex.map(price, [(r, evs) for r in rec]) if x]
+        pr = old + [x for x in ex.map(price, [(r, evs) for r in rec]) if x]
     with gzip.open("research/" + LG + "_prices.json.gz", "wt") as f:
         json.dump(dict(rows=pr, stat=stat), f, separators=(",", ":"))
     print("priced", len(pr), json.dumps(stat), int(time.time() - t0), flush=True)
