@@ -1,0 +1,255 @@
+{
+ "updated": "2026-12-23",
+ "model": {
+  "NBA": [
+   0.150335,
+   0.053765,
+   0.115658,
+   -0.036403,
+   -0.159121,
+   -0.53533
+  ],
+  "CBB": [
+   0.404332,
+   0.056749,
+   0.091654,
+   -0.093641,
+   -0.113489,
+   -0.386156
+  ],
+  "NFL": [
+   1.382991,
+   0.010132,
+   0.179495,
+   -0.068179,
+   -0.232094,
+   -1.743911
+  ],
+  "CFB": [
+   -0.420055,
+   0.126935,
+   -0.026037,
+   -0.056865,
+   -0.11742,
+   0.302795
+  ]
+ },
+ "groups": {
+  "ALL_big_m": {
+   "n": 237,
+   "g": "C",
+   "price": 51.4,
+   "win": 55.3,
+   "hold": 3.6,
+   "hold_se": 6.5,
+   "cash15": -1.1,
+   "cash15_se": 4.1
+  },
+  "NBA_big_m": {
+   "n": 59,
+   "g": "B",
+   "price": 50.9,
+   "win": 59.3,
+   "hold": 11.2,
+   "hold_se": 12.5,
+   "cash15": 11.9,
+   "cash15_se": 7.3,
+   "own": true
+  },
+  "CBB_big_m": {
+   "n": 136,
+   "g": "C",
+   "price": 52.5,
+   "win": 52.2,
+   "hold": -4.4,
+   "hold_se": 8.4,
+   "cash15": -8.1,
+   "cash15_se": 5.7,
+   "own": true
+  },
+  "NFL_big_m": {
+   "n": 12,
+   "g": "C",
+   "price": 55.5,
+   "win": 66.7,
+   "hold": 20.6,
+   "hold_se": 26.4,
+   "cash15": 5.4,
+   "cash15_se": 13.7,
+   "own": false
+  },
+  "CFB_big_m": {
+   "n": 30,
+   "g": "C",
+   "price": 45.6,
+   "win": 56.7,
+   "hold": 18.3,
+   "hold_se": 20.3,
+   "cash15": 2.1,
+   "cash15_se": 11.5,
+   "own": false
+  },
+  "ALL_small_m": {
+   "n": 287,
+   "g": "D",
+   "price": 32.1,
+   "win": 26.5,
+   "hold": -25.9,
+   "hold_se": 7.6,
+   "cash15": -12.2,
+   "cash15_se": 4.7
+  },
+  "NBA_small_m": {
+   "n": 61,
+   "g": "C",
+   "price": 36.7,
+   "win": 34.4,
+   "hold": -9.4,
+   "hold_se": 16.3,
+   "cash15": -6.2,
+   "cash15_se": 9.1,
+   "own": true
+  },
+  "CBB_small_m": {
+   "n": 163,
+   "g": "D",
+   "price": 29.6,
+   "win": 20.9,
+   "hold": -39.7,
+   "hold_se": 9.7,
+   "cash15": -9.6,
+   "cash15_se": 6.6,
+   "own": true
+  },
+  "NFL_small_m": {
+   "n": 26,
+   "g": "D",
+   "price": 41.6,
+   "win": 42.3,
+   "hold": 2.4,
+   "hold_se": 24.2,
+   "cash15": -25.3,
+   "cash15_se": 15.2,
+   "own": false
+  },
+  "CFB_small_m": {
+   "n": 37,
+   "g": "D",
+   "price": 28.9,
+   "win": 27.0,
+   "hold": -11.8,
+   "hold_se": 24.5,
+   "cash15": -24.4,
+   "cash15_se": 12.8,
+   "own": false
+  },
+  "ALL_big_s": {
+   "n": 136,
+   "g": "C",
+   "price": 48.9,
+   "win": 46.3,
+   "hold": -7.5,
+   "hold_se": 8.6,
+   "cash15": -6.3,
+   "cash15_se": 5.8
+  },
+  "NBA_big_s": {
+   "n": 56,
+   "g": "B",
+   "price": 49.3,
+   "win": 55.4,
+   "hold": 10.2,
+   "hold_se": 13.4,
+   "cash15": 12.4,
+   "cash15_se": 7.1,
+   "own": true
+  },
+  "CBB_big_s": {
+   "n": 42,
+   "g": "D",
+   "price": 48.3,
+   "win": 26.2,
+   "hold": -47.1,
+   "hold_se": 14.0,
+   "cash15": -34.4,
+   "cash15_se": 11.9,
+   "own": true
+  },
+  "NFL_big_s": {
+   "n": 10,
+   "g": "C",
+   "price": 47.4,
+   "win": 60.0,
+   "hold": 22.8,
+   "hold_se": 31.9,
+   "cash15": 9.8,
+   "cash15_se": 18.0,
+   "own": false
+  },
+  "CFB_big_s": {
+   "n": 28,
+   "g": "C",
+   "price": 49.4,
+   "win": 53.6,
+   "hold": 5.4,
+   "hold_se": 18.7,
+   "cash15": -7.4,
+   "cash15_se": 12.1,
+   "own": false
+  },
+  "ALL_small_s": {
+   "n": 156,
+   "g": "C",
+   "price": 48.7,
+   "win": 47.4,
+   "hold": -6.0,
+   "hold_se": 8.0,
+   "cash15": 0.8,
+   "cash15_se": 5.1
+  },
+  "NBA_small_s": {
+   "n": 58,
+   "g": "C",
+   "price": 48.9,
+   "win": 44.8,
+   "hold": -11.1,
+   "hold_se": 13.1,
+   "cash15": -0.8,
+   "cash15_se": 8.1,
+   "own": true
+  },
+  "CBB_small_s": {
+   "n": 36,
+   "g": "C",
+   "price": 47.3,
+   "win": 50.0,
+   "hold": 0.1,
+   "hold_se": 17.1,
+   "cash15": 21.7,
+   "cash15_se": 10.1,
+   "own": false
+  },
+  "NFL_small_s": {
+   "n": 26,
+   "g": "C",
+   "price": 50.9,
+   "win": 46.2,
+   "hold": -9.7,
+   "hold_se": 19.3,
+   "cash15": -27.9,
+   "cash15_se": 13.1,
+   "own": false
+  },
+  "CFB_small_s": {
+   "n": 36,
+   "g": "C",
+   "price": 48.1,
+   "win": 50.0,
+   "hold": -1.2,
+   "hold_se": 16.6,
+   "cash15": 3.3,
+   "cash15_se": 10.0,
+   "own": false
+  }
+ }
+}
