@@ -1,0 +1,32 @@
+name: Research
+on:
+  workflow_dispatch:
+  push:
+    paths: ["research.py"]
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        lg: [NBA, CBB, NFL, CFB]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - run: python -u research.py
+        env:
+          LG: ${{ matrix.lg }}
+      - name: Save results
+        if: always()
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add research
+          git commit -m "research data ${{ matrix.lg }}" || exit 0
+          for i in 1 2 3 4 5 6; do git pull --rebase origin main && git push origin HEAD:main && break; sleep $((i*4)); done
