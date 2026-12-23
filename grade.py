@@ -5,6 +5,7 @@ from datetime import datetime
 import numpy as np
 T = dict(NBA=2880, CBB=2400, NFL=3600, CFB=3600)
 TH = dict(NBA=10, CBB=10, NFL=7, CFB=10)
+LIVE = "2026-12-24"   # games from here on were not used to pick the plays
 MIN_N = 40   # below this, use the all-league group of the same size instead
 fee = lambda p: .05 * p * (1 - p)
 ts = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
@@ -52,10 +53,10 @@ def bets(l, rows):
             h = [q for q in m["h"] if q[0] >= t]
             if len(h) < 3 or h[0][0] > t + 420:
                 continue
-            b = dict(l=l, size="big" if r["sp"] > 5 else "small", k=m["k"], p=h[0][1], path=[q[1] for q in h], win=r["fm"] + (m["line"] or 0) > 0)
+            b = dict(l=l, size="big" if r["sp"] > 5 else "small", k=m["k"], p=h[0][1], date=r["t"][:10], path=[q[1] for q in h], win=r["fm"] + (m["line"] or 0) > 0)
             if m["k"] == "m" and .1 < b["p"] < .9:
                 out.append(b)
-            if m["k"] == "s" and .35 <= b["p"] <= .65 and (sp is None or abs(b["p"] - .5) < abs(sp["p"] - .5)):
+            if m["k"] == "s" and l in ("NBA", "NFL") and .35 <= b["p"] <= .65 and (sp is None or abs(b["p"] - .5) < abs(sp["p"] - .5)):
                 sp = b
         if sp:
             out.append(sp)
@@ -94,18 +95,45 @@ def main():
                 if not s["own"]:
                     s["g"] = pool["g"]
                 out["groups"][l + "_" + size + "_" + k] = s
+    lead = [dict(b, p=1 - b["p"], path=[1 - q for q in b["path"]], win=not b["win"]) for b in allb if b["l"] == "CBB" and b["size"] == "small" and b["k"] == "m"]
+    favs = [b for b in allb if b["l"] == "NBA" and b["size"] == "big" and b["k"] == "m"]
+    out["groups"]["CBB_lead_m"] = dict(stat(lead), own=True)
+    for key, bs in (("CBB_lead_m", lead), ("NBA_big_m", favs)):   # no A until it wins on new games
+        r = [ret(b, .15) for b in bs if b["date"] >= LIVE]
+        if out["groups"][key]["g"] == "A" and (len(r) < 50 or sum(r) <= 0):
+            out["groups"][key]["g"] = "B"
     old = {}
     try:
         old = json.load(open("grades.json"))["groups"]
     except Exception:
         pass
     json.dump(out, open("grades.json", "w"), indent=1)
-    lines = ["Weekly system check (" + out["updated"] + ")", "Results on real Polymarket prices since Oct 24, selling at +15c:"]
+    new = [b for b in favs + lead if b["date"] >= LIVE]
+    lines = ["Weekly system check (" + out["updated"] + ")", "THE PLAYS since Dec 24 (new games, the real test):"]
+    for nm, g in (("NBA favorites", favs), ("College leaders", lead)):
+        r = [ret(b, .15) for b in g if b["date"] >= LIVE]
+        lines.append(nm + ": " + (format(100 * sum(r) / len(r), "+.0f") + "% on " + str(len(r)) + " plays" if r else "no plays yet"))
+    r = np.array([ret(b, .15) for b in new])
+    n, avg = len(r), (100 * r.mean() if len(r) else 0)
+    if n >= 50 and avg <= -5:
+        v = "STOP. The plays are losing on new games."
+    elif n >= 200 and avg >= 5:
+        v = "Results support moving to $75."
+    elif n >= 100 and avg >= 5:
+        v = "Results support moving to $50."
+    elif n >= 100:
+        v = "Stay at $35. Not enough edge to size up."
+    else:
+        v = "Stay at $35. " + str(100 - n) + " more plays before sizing up."
+    lines += ["Bet size: " + v, "", "All types since Oct 24, selling at +15c:"]
     for key, s in out["groups"].items():
         l, size, k = key.split("_")
         if l == "ALL" or not s.get("own"):
             continue
         was = old.get(key, {}).get("g")
+        if size == "lead":
+            lines.append(s["g"] + "  CBB leader over a favorite of 5 or less: " + format(s["cash15"], "+.0f") + "% on " + str(s["n"]) + " games")
+            continue
         lines.append(s["g"] + (" (was " + was + ")" if was and was != s["g"] else "") + "  " + l + (" favorites over 5, " if size == "big" else " favorites 5 or less, ")
                      + ("moneyline" if k == "m" else "spread") + ": " + format(s["cash15"], "+.0f") + "% on " + str(s["n"]) + " games")
     lines.append("A = edge has held up. B = ahead, not proven. C = no edge found. D = loses money.")
