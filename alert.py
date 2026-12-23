@@ -5,7 +5,8 @@ from zoneinfo import ZoneInfo
 THRESHOLD = 10
 NFL_THRESHOLD = 7  # NFL alerts at 7+ behind
 CLOSE = 6          # "close" = favorite down this many or more, but under THRESHOLD
-MIN_SPREAD = {"NFL": -1, "CFB": 6, "NBA": 5, "CBB": 5}  # favorite must be favored by MORE than this
+MIN_SPREAD = {"NFL": -1, "CFB": 6, "NBA": 5, "CBB": 0}  # favorite must be favored by MORE than this
+STAKE = 35         # flat bet size shown on PLAY pings
 MAX_DEFICIT = {"CBB": 14}  # no alert if the favorite is down MORE than this (15+ down at half almost never wins)
 HEARTBEAT_MIN = 60 # minutes between status pings
 STATE_FILE = "state.json"
@@ -120,12 +121,51 @@ def live_prices(label, fav, dog):
                 p = float(pr[k])
                 if sp is None or abs(p - .5) < abs(sp[1] - .5):
                     sp = (m["line"] if k == 0 else -m["line"], p, tok[k])
-        if sp:
-            sp = (sp[0], mid(sp[2]))
+        try:
+            sp = (sp[0], mid(sp[2])) if sp else None
+        except Exception:
+            sp = None
         return ml, sp
     except Exception as e:
         print("live_prices", e)
         return None, None
+
+def play_type(label, spread):
+    """The two bets that held up on real prices. Everything else is a SKIP."""
+    if label == "NBA" and spread > 5:
+        return "fav"
+    if label == "CBB" and spread <= 5:
+        return "lead"
+    return None
+
+def ping(label, fav, dog, spread, fs, os_, when, period, clock):
+    d, kind = os_ - fs, play_type(label, spread)
+    if not kind:
+        return ("SKIP [" + label + "] " + fav + " (favored by " + format(spread, "g") + ") trail " + dog + " " + str(fs) + "-" + str(os_) + ", " + when
+                + ". " + WORDS[grade(label, spread, "m")].capitalize() + ".")
+    p = win_rate(label, spread, d, period, clock)
+    if kind == "fav":
+        team, other, g = fav, dog, grade(label, spread, "m")
+        why = "favored by " + format(spread, "g") + ", trail " + dog + " " + str(fs) + "-" + str(os_)
+    else:
+        team, other, p = dog, fav, (1 - p if p else None)
+        why = "lead " + fav + " " + str(os_) + "-" + str(fs)
+        try:
+            g = json.load(open("grades.json"))["groups"]["CBB_lead_m"]["g"]
+        except Exception:
+            g = "B"
+    ml, _ = live_prices(label, team, other)
+    head = "PLAY" if g in "AB" and not (ml and ml > .9) else "SKIP"
+    out = [head + " [" + label + "] " + team + " to win", why + ", " + when]
+    if ml and head == "PLAY":
+        out.append("Price " + str(round(100 * ml)) + "c. Bet $" + str(STAKE) + ", then set a sell limit at " + str(min(97, round(100 * ml) + 15)) + "c")
+    elif head == "PLAY":
+        out.append("Couldn't get the price. Bet $" + str(STAKE) + ", skip if over 90c, sell limit 15c above what you paid")
+    elif ml and ml > .9:
+        out.append("Price " + str(round(100 * ml)) + "c is too high")
+    if p:
+        out.append("Similar teams won " + str(round(100 * p)) + "% in past seasons. Grade " + g + " (" + WORDS[g] + ")")
+    return "\n".join(out)
 
 def advice(label, fav, dog, spread, deficit, period, clock):
     gm, gs = grade(label, spread, "m"), grade(label, spread, "s")
@@ -228,10 +268,8 @@ def main():
             if game_id in alerted or period > max_period:
                 continue
             if thr <= deficit <= MAX_DEFICIT.get(label, 999):
-                send(f"[{label}] {fav['team']['displayName']} (favored by {b['spread']}) trail "
-                     f"{other['team']['displayName']} {fav_score}-{oth_score}, "
-                     f"{pname}{period} {clock}. Down {deficit}.\n"
-                     + advice(label, fav['team']['displayName'], other['team']['displayName'], float(b["spread"]), deficit, period, clock))
+                send(ping(label, fav['team']['displayName'], other['team']['displayName'], float(b["spread"]), fav_score, oth_score,
+                          f"{pname}{period} {clock}", period, clock))
                 alerted.add(game_id)
 
     today = now.strftime("%Y-%m-%d")
@@ -263,8 +301,7 @@ def main():
         send("Test: bot is connected.\n" + "\n".join(seen))
         if TEST:
             lab, fv, dg, spd = TEST.split("|")
-            send("SAMPLE PING, not a real alert\n[" + lab + "] " + fv + " (favored by " + spd + ") trail " + dg + ", down 11 in Q1.\n"
-                 + advice(lab, fv, dg, float(spd), 11, 1, "3:00"))
+            send("SAMPLE, not a real alert\n" + ping(lab, fv, dg, float(spd), 19, 30, "3:00 left in the 1st", 1, "3:00"))
 
     baseline = {k: v for k, v in baseline.items() if k in all_ids}
     alerted = {a for a in alerted if a in all_ids}
