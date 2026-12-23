@@ -32,7 +32,7 @@ def get(url, tries=5):
             if r.status_code == 200:
                 return r.json()
             bump(host + str(r.status_code))
-            if r.status_code in (400, 404):
+            if r.status_code in (400, 404, 410):
                 return None
         except Exception:
             bump(host + " err")
