@@ -1,4 +1,4 @@
-import os, sys, json, time, requests
+import os, sys, json, time, math, difflib, requests
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -7,7 +7,7 @@ NFL_THRESHOLD = 7  # NFL alerts at 7+ behind
 CLOSE = 6          # "close" = favorite down this many or more, but under THRESHOLD
 MIN_SPREAD = {"NFL": -1, "CFB": 6, "NBA": 5, "CBB": 5}  # favorite must be favored by MORE than this
 MAX_DEFICIT = {"CBB": 14}  # no alert if the favorite is down MORE than this (15+ down at half almost never wins)
-HEARTBEAT_MIN = 15 # minutes between status pings
+HEARTBEAT_MIN = 60 # minutes between status pings
 STATE_FILE = "state.json"
 TOKEN = os.environ["TELEGRAM_TOKEN"]
 CHAT = os.environ["TELEGRAM_CHAT_ID"]
@@ -47,7 +47,101 @@ def parse_odds(comp):
         return None
     return parts[0], parts[1].lstrip("-")
 
+# ---- grades and live prices (grades.json is rebuilt every week by grade.py) ----
+SERIES = {"NBA": "10345", "CBB": "10470", "NFL": "12185", "CFB": "12756"}
+GAME_SEC = {"NBA": (4, 720), "CBB": (2, 1200), "NFL": (4, 900), "CFB": (4, 900)}
+WORDS = {"A": "edge has held up", "B": "ahead so far, not proven", "C": "no edge found", "D": "has lost money, skip"}
+
+def win_rate(label, spread, deficit, period, clock):
+    try:
+        w = json.load(open("grades.json"))["model"][label]
+        n, sec = GAME_SEC[label]
+        c = [float(x) for x in clock.split(":")]
+        left = max(0, n - period) * sec + (c[0] * 60 + c[1] if len(c) == 2 else c[0])
+        f = left / (n * sec)
+        x = [1, spread, spread * f, deficit, deficit * (1 - f), f]
+        return 1 / (1 + math.exp(-sum(a * b for a, b in zip(w, x))))
+    except Exception as e:
+        print("win_rate", e)
+        return None
+
+def grade(label, spread, kind):
+    try:
+        size = "big" if spread > 5 else "small"
+        return json.load(open("grades.json"))["groups"][label + "_" + size + "_" + kind]["g"]
+    except Exception as e:
+        print("grade", e)
+        return "C"
+
+def like(a, b):
+    a, b = a.lower(), b.lower()
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+def mid(token):
+    r = requests.get("https://clob.polymarket.com/midpoint?token_id=" + token, timeout=10)
+    return float(r.json()["mid"])
+
+def live_prices(label, fav, dog):
+    """Best effort: (favorite moneyline price, (line, price) for the spread nearest 50c)."""
+    try:
+        now = datetime.utcnow()
+        a, b = (now - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ"), (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        best, score, idx = None, 1.3, 0
+        for off in range(0, 200, 20):
+            evs = requests.get("https://gamma-api.polymarket.com/events?series_id=" + SERIES[label] + "&closed=false&limit=20&offset="
+                               + str(off) + "&start_time_min=" + a + "&start_time_max=" + b, timeout=20).json()
+            for ev in evs:
+                tm = ev.get("teams") or []
+                if len(tm) != 2:
+                    continue
+                nm = [[x for x in (t.get("name"), t.get("alias"), (t.get("alias") or "") + " " + (t.get("name") or "")) if x] for t in tm]
+                for i in (0, 1):
+                    s1, s2 = max(like(fav, x) for x in nm[i]), max(like(dog, x) for x in nm[1 - i])
+                    if min(s1, s2) > .6 and s1 + s2 > score:
+                        best, score, idx = ev, s1 + s2, i
+                        names = (nm[i], nm[1 - i])
+            if len(evs) < 20:
+                break
+        if not best:
+            return None, None
+        ml, sp = None, None
+        for m in best["markets"]:
+            kind = m.get("sportsMarketType")
+            if kind not in ("moneyline", "spreads") or m.get("closed") or not m.get("clobTokenIds"):
+                continue
+            if kind == "spreads" and (m.get("marketMetadata") or {}).get("line_family", "full.spread") != "full.spread":
+                continue
+            o, tok, pr = json.loads(m["outcomes"]), json.loads(m["clobTokenIds"]), json.loads(m.get("outcomePrices") or "[0,0]")
+            g = [max(like(x, y) for y in names[0]) - max(like(x, y) for y in names[1]) for x in o]
+            k = 0 if g[0] > g[1] else 1
+            if kind == "moneyline":
+                ml = mid(tok[k])
+            elif float(m.get("volumeNum") or 0) > 300:
+                p = float(pr[k])
+                if sp is None or abs(p - .5) < abs(sp[1] - .5):
+                    sp = (m["line"] if k == 0 else -m["line"], p, tok[k])
+        if sp:
+            sp = (sp[0], mid(sp[2]))
+        return ml, sp
+    except Exception as e:
+        print("live_prices", e)
+        return None, None
+
+def advice(label, fav, dog, spread, deficit, period, clock):
+    gm, gs = grade(label, spread, "m"), grade(label, spread, "s")
+    out = ["To win: grade " + gm + " (" + WORDS[gm] + ")", "Spread: grade " + gs + " (" + WORDS[gs] + ")"]
+    p = win_rate(label, spread, deficit, period, clock)
+    if p:
+        out.append("Won " + str(round(100 * p)) + "% of similar past games")
+    ml, sp = live_prices(label, fav, dog)
+    if ml:
+        out.append("Polymarket now: " + str(round(100 * ml)) + "c to win, +15c target " + str(min(97, round(100 * ml) + 15)) + "c")
+    if sp and .3 < sp[1] < .7:
+        out.append("Spread " + format(sp[0], "+g") + ": " + str(round(100 * sp[1])) + "c")
+    return "\n".join(out)
+
 FIRST_RUN = True
+TEST = os.environ.get("TEST_PING", "")
 LOOP_MINUTES = float(os.environ.get("LOOP_MINUTES", "0"))
 POLL_SECONDS = 60
 
@@ -136,7 +230,8 @@ def main():
             if thr <= deficit <= MAX_DEFICIT.get(label, 999):
                 send(f"[{label}] {fav['team']['displayName']} (favored by {b['spread']}) trail "
                      f"{other['team']['displayName']} {fav_score}-{oth_score}, "
-                     f"{pname}{period} {clock}. Down {deficit}.")
+                     f"{pname}{period} {clock}. Down {deficit}.\n"
+                     + advice(label, fav['team']['displayName'], other['team']['displayName'], float(b["spread"]), deficit, period, clock))
                 alerted.add(game_id)
 
     today = now.strftime("%Y-%m-%d")
@@ -166,6 +261,10 @@ def main():
 
     if debug:
         send("Test: bot is connected.\n" + "\n".join(seen))
+        if TEST:
+            lab, fv, dg, spd = TEST.split("|")
+            send("SAMPLE PING, not a real alert\n[" + lab + "] " + fv + " (favored by " + spd + ") trail " + dg + ", down 11 in Q1.\n"
+                 + advice(lab, fv, dg, float(spd), 11, 1, "3:00"))
 
     baseline = {k: v for k, v in baseline.items() if k in all_ids}
     alerted = {a for a in alerted if a in all_ids}
